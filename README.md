@@ -1,4 +1,4 @@
-# ThemeAI — AI Photo Editions
+# Stylora — AI Photo Editions
 
 A public app where anyone signs in with Google, picks a theme (Vice City, 1960s, Beach, Chinese, Canada, Thailand…), uploads their own photo or a family photo, and gets the same people back in that theme. Includes an admin panel.
 

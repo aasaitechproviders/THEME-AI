@@ -1,4 +1,4 @@
-/* ThemeAI — styles (public = dark neon editorial, admin = clean light) */
+/* Stylora — styles (public = dark neon editorial, admin = clean light) */
 @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600;700&display=swap');
 
 :root {
@@ -97,8 +97,7 @@ textarea.input { resize: vertical; }
 .hdr { position: sticky; top: 0; z-index: 50; background: rgba(11, 10, 16, .78); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
 .hdr-in { display: flex; align-items: center; gap: 24px; height: 66px; }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
-.brand-mark { width: 34px; height: 34px; border-radius: 10px; background: var(--grad); color: #1a0710; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 800; }
-.brand-name { font: 800 20px var(--ff-d); letter-spacing: -.03em; }
+.brand-logo { height: 46px; width: auto; max-width: none; }
 .hdr-nav { display: flex; gap: 4px; }
 .hdr-nav a { text-decoration: none; color: var(--ink-2); font-weight: 600; font-size: 14px; padding: 8px 14px; border-radius: 999px; transition: color .2s, background .2s; }
 .hdr-nav a:hover { color: var(--ink); }
@@ -277,7 +276,7 @@ a.creator:hover { border-color: var(--hot); }
 @media (max-width: 720px) {
   .hdr-nav { display: none; }
   .hdr-in { height: 58px; gap: 12px; }
-  .brand-name { font-size: 18px; }
+  .brand-logo { height: 38px; }
   .usage-pill { display: none; }
   .bnav { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: rgba(11, 10, 16, .92); backdrop-filter: blur(14px); border-top: 1px solid var(--line); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
   .bnav a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; text-decoration: none; color: var(--ink-3); font-size: 11px; font-weight: 600; }
@@ -309,6 +308,7 @@ a.creator:hover { border-color: var(--hot); }
 .adm-side { width: 236px; flex-shrink: 0; background: #14131a; color: #e9e8ef; display: flex; flex-direction: column; padding: 18px 12px; position: sticky; top: 0; height: 100vh; }
 .adm-brand { font: 800 19px var(--ff-d); padding: 6px 12px 22px; }
 .adm-brand small { font: 600 11px var(--ff); color: #f472a8; text-transform: uppercase; letter-spacing: .1em; margin-left: 6px; }
+.adm-brand img { display: inline-block; height: 34px; width: auto; vertical-align: middle; margin-right: 10px; }
 .adm-brand.dark { color: var(--a-ink); padding: 0 0 8px; }
 .adm-side nav { display: flex; flex-direction: column; gap: 2px; }
 .adm-side nav a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; text-decoration: none; color: #a9a7b6; font-weight: 600; font-size: 14px; }

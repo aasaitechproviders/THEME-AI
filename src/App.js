@@ -1,5 +1,5 @@
 /**
- * ThemeAI — Frontend (single file)
+ * Stylora — Frontend (single file)
  * Public site  : /            theme gallery
  *                /t/:slug     theme page → upload photo → generate
  *                /my          my photos
@@ -343,7 +343,7 @@ function UsagePill() {
 }
 
 function Header() {
-  const { config, user, signOut } = useApp();
+  const { user, signOut } = useApp();
   const { path } = useRouter();
   const [menu, setMenu] = useState(false);
   const menuRef = useRef(null);
@@ -357,7 +357,7 @@ function Header() {
   return (
     <header className="hdr">
       <div className="wrap hdr-in">
-        <Link to="/" className="brand"><span className="brand-mark">✦</span><span className="brand-name">{config.app_name}</span></Link>
+        <Link to="/" className="brand"><img className="brand-logo" src="/logo.png" alt="Stylora" /></Link>
         <nav className="hdr-nav">
           {nav.map(([to, label]) => (
             <Link key={to} to={to} className={(to === '/' ? path === '/' || path.startsWith('/t/') : path.startsWith(to)) ? 'active' : ''}>{label}</Link>
@@ -878,7 +878,7 @@ function AdminApp() {
     catch (e) { if (e.status === 401) logout(); throw e; }
   }, [token, logout]);
 
-  useEffect(() => { document.title = 'Admin — ThemeAI'; }, []);
+  useEffect(() => { document.title = 'Admin — Stylora'; }, []);
 
   if (API_MISSING) return <div className="adm"><div className="adm-login"><div className="card"><h3>API URL not set</h3><p className="amuted">Set API_URL in config.js (site root).</p></div></div></div>;
   if (!token) return (
@@ -902,7 +902,7 @@ function AdminApp() {
     <AdminCtx.Provider value={{ call, notify, themeDraft, setThemeDraft, navigate }}>
       <div className="adm">
         <aside className={`adm-side ${side ? 'open' : ''}`}>
-          <div className="adm-brand">✦ ThemeAI <small>Admin</small></div>
+          <div className="adm-brand"><img src="/logo-icon.png" alt="" />Stylora <small>Admin</small></div>
           <nav>
             {ADMIN_TABS.map(([to, label, icon]) => (
               <Link key={to} to={to} onClick={() => setSide(false)} className={(to === '/admin' ? clean === '/admin' : clean.startsWith(to)) ? 'active' : ''}><span>{icon}</span>{label}</Link>
@@ -915,7 +915,7 @@ function AdminApp() {
         </aside>
         {side && <div className="adm-side-back" onClick={() => setSide(false)} />}
         <div className="adm-main">
-          <div className="adm-top"><button className="adm-burger" onClick={() => setSide(true)}>☰</button><b>ThemeAI Admin</b></div>
+          <div className="adm-top"><button className="adm-burger" onClick={() => setSide(true)}>☰</button><b>Stylora Admin</b></div>
           {page}
         </div>
         <Toast toast={toast} onDone={clearToast} />
@@ -937,7 +937,7 @@ function AdminLogin({ onToken, notify }) {
   return (
     <div className="adm-login">
       <form className="card" onSubmit={submit}>
-        <div className="adm-brand dark">✦ ThemeAI <small>Admin</small></div>
+        <div className="adm-brand dark"><img src="/logo-icon.png" alt="" />Stylora <small>Admin</small></div>
         <label>Email<input className="ainput" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus /></label>
         <label>Password<input className="ainput" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
         <button className="abtn abtn-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>

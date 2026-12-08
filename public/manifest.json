@@ -1,0 +1,9 @@
+{
+  "short_name": "Editions",
+  "name": "AI Photo Editions",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }],
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#0b0a10",
+  "background_color": "#0b0a10"
+}

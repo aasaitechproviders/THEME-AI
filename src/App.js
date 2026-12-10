@@ -3,9 +3,9 @@
  * Public site  : /            theme gallery
  *                /t/:slug     theme page → upload photo → generate
  *                /my          my photos
- *                /request     request a new theme
+ *                /request     create a theme (full details) → admin approves
  * Admin panel  : /admin, /admin/themes, /admin/customers, /admin/generations,
- *                /admin/requests, /admin/settings
+ *                /admin/requests, /admin/costs, /admin/settings
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import './App.css';
@@ -353,7 +353,7 @@ function Header() {
     document.addEventListener('mousedown', on);
     return () => document.removeEventListener('mousedown', on);
   }, [menu]);
-  const nav = [['/', 'Themes'], ['/my', 'My Photos'], ['/request', 'Request a theme']];
+  const nav = [['/', 'Themes'], ['/my', 'My Photos'], ['/request', 'Create a theme']];
   return (
     <header className="hdr">
       <div className="wrap hdr-in">
@@ -373,7 +373,7 @@ function Header() {
                   <div className="menu">
                     <div className="menu-head"><b>{user.name}</b><small>{user.email}</small></div>
                     <Link to="/my" onClick={() => setMenu(false)}>My Photos</Link>
-                    <Link to="/request" onClick={() => setMenu(false)}>My theme requests</Link>
+                    <Link to="/request" onClick={() => setMenu(false)}>My themes</Link>
                     <button onClick={() => { setMenu(false); signOut(); }}>Sign out</button>
                   </div>
                 )}
@@ -388,7 +388,7 @@ function Header() {
 
 function BottomNav() {
   const { path } = useRouter();
-  const items = [['/', '◈', 'Themes'], ['/my', '▣', 'My Photos'], ['/request', '✚', 'Request']];
+  const items = [['/', '◈', 'Themes'], ['/my', '▣', 'My Photos'], ['/request', '✚', 'Create']];
   return (
     <nav className="bnav">
       {items.map(([to, icon, label]) => {
@@ -482,7 +482,7 @@ function HomePage() {
         </div>
         {err && <div className="empty"><p>{err}</p></div>}
         {!themes && !err && <div className="grid">{Array.from({ length: 8 }).map((_, i) => <div key={i} className="tcard skel" />)}</div>}
-        {themes && list.length === 0 && <div className="empty"><p>No themes found{q ? ` for “${q}”` : ' yet'}.</p><Link to="/request" className="btn btn-ghost">Request a theme</Link></div>}
+        {themes && list.length === 0 && <div className="empty"><p>No themes found{q ? ` for “${q}”` : ' yet'}.</p><Link to="/request" className="btn btn-ghost">Create a theme</Link></div>}
         {themes && list.length > 0 && <div className="grid">{list.map((t) => <ThemeCard key={t.id} t={t} />)}</div>}
       </section>
 
@@ -497,17 +497,19 @@ function HomePage() {
 
       <section className="wrap section">
         <div className="cta-band">
-          <div><h3>Don't see the trend you want?</h3><p>Tell us — we add new editions every week.</p></div>
-          <Link to="/request" className="btn btn-primary">Request a theme</Link>
+          <div><h3>Don't see the trend you want?</h3><p>Build it yourself — we review it and publish it with your name on it.</p></div>
+          <Link to="/request" className="btn btn-primary">Create a theme</Link>
         </div>
       </section>
     </>
   );
 }
 
-function ThemeCard({ t }) {
+function DivWrap({ to, children, ...p }) { return <div {...p}>{children}</div>; }
+function ThemeCard({ t, preview }) {
+  const Wrap = preview ? DivWrap : Link;
   return (
-    <Link to={`/t/${t.slug}`} className="tcard">
+    <Wrap to={`/t/${t.slug}`} className="tcard">
       {t.cover_url ? <img src={t.cover_url} alt={t.name} loading="lazy" /> : <div className="tcard-ph">{t.name.charAt(0)}</div>}
       <div className="tcard-shade" />
       <div className="tcard-badges">
@@ -521,7 +523,7 @@ function ThemeCard({ t }) {
           {t.usage_count > 0 && <span className="uses">{fmtNum(t.usage_count)} made</span>}
         </div>
       </div>
-    </Link>
+    </Wrap>
   );
 }
 
@@ -788,62 +790,205 @@ function MyPhotosPage() {
   );
 }
 
-// ─── REQUEST A THEME ───────────────────────────────────────────────────────
+// ─── REQUEST A THEME (customer builds a full theme, admin approves) ────────
 const REQ_LABEL = { pending: 'Under review', planned: 'Planned', done: 'Live', rejected: 'Not planned' };
+const OUTPUT_SHAPES = [['auto', 'Same as my photo'], ['3:4', 'Portrait 3:4'], ['4:5', 'Portrait 4:5'], ['2:3', 'Portrait 2:3'], ['9:16', 'Story 9:16'], ['1:1', 'Square 1:1'], ['4:3', 'Landscape 4:3'], ['3:2', 'Landscape 3:2'], ['16:9', 'Wide 16:9']];
+const LOOK_HINTS = ['Era', 'Outfits', 'Hair & makeup', 'Location', 'Props', 'Lighting', 'Colours', 'Mood'];
+const EMPTY_REQUEST = { theme_name: '', description: '', prompt: '', aspect_ratio: 'auto', cover: null, references: [], creator: { name: '', handle: '', link: '', avatar: null }, reference_link: '' };
+
+function PubAssetInput({ value, onChange, kind, label, round, hint }) {
+  const { token, notify } = useApp();
+  const [busy, setBusy] = useState(false);
+  const ref = useRef(null);
+  const pick = async (file) => {
+    setBusy(true);
+    try {
+      const img = await readImageFile(file, { maxPx: kind === 'avatar' ? 400 : 1600, quality: 0.9 });
+      const d = await api('/me/upload', { method: 'POST', token, body: { image_base64: img.dataUrl, kind } });
+      onChange(d);
+    } catch (e) { notify(e.message, 'error'); }
+    setBusy(false);
+  };
+  return (
+    <div className="passet">
+      {label && <span className="passet-label">{label}</span>}
+      <button type="button" className={`passet-box ${round ? 'round' : ''} ${value?.url ? 'has' : ''}`} onClick={() => !busy && ref.current?.click()}>
+        {busy ? <Spinner /> : value?.url ? <img src={value.url} alt="" /> : <span className="passet-add">＋{hint && <small>{hint}</small>}</span>}
+      </button>
+      {value?.url && !busy && <button type="button" className="passet-rm" onClick={() => onChange(null)}>Remove</button>}
+      <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => { if (e.target.files?.[0]) pick(e.target.files[0]); e.target.value = ''; }} />
+    </div>
+  );
+}
 
 function RequestPage() {
   const { user, token, notify } = useApp();
-  const [form, setForm] = useState({ theme_name: '', description: '', reference_link: '' });
+  const [form, setForm] = useState(EMPTY_REQUEST);
+  const [rights, setRights] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
   const [mine, setMine] = useState(null);
+  const listRef = useRef(null);
+  const promptRef = useRef(null);
 
   const loadMine = useCallback(() => {
     api('/me/theme-requests', { token }).then((d) => setMine(d.requests)).catch(() => setMine([]));
   }, [token]);
   useEffect(() => { if (user) loadMine(); }, [user, loadMine]);
+  useEffect(() => { if (user) setForm((f) => (f.creator.name ? f : { ...f, creator: { ...f.creator, name: user.name || '' } })); }, [user]);
+
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const setC = (k, v) => setForm((f) => ({ ...f, creator: { ...f.creator, [k]: v } }));
+  const refs = form.references;
+  const addHint = (h) => {
+    const cur = form.prompt.trimEnd();
+    set('prompt', `${cur}${cur ? '\n' : ''}${h}: `);
+    setTimeout(() => { const el = promptRef.current; if (el) { el.focus(); el.selectionStart = el.selectionEnd = el.value.length; } }, 0);
+  };
 
   const submit = async (e) => {
     e.preventDefault();
+    setErr('');
+    if (form.theme_name.trim().length < 3) return setErr('Please give your theme a name.');
+    if (form.prompt.trim().length < 20) return setErr('Please describe the look in a bit more detail — outfits, place, lighting, mood.');
+    if ((form.cover || refs.length) && !rights) return setErr('Please confirm you have the right to share these images.');
     setBusy(true);
     try {
       await api('/theme-requests', { method: 'POST', token, body: form });
-      setForm({ theme_name: '', description: '', reference_link: '' });
-      notify('Request sent! We’ll review it soon 🙌', 'success');
+      setForm({ ...EMPTY_REQUEST, creator: { ...EMPTY_REQUEST.creator, name: user?.name || '' } });
+      setRights(false);
+      notify('Theme submitted! We’ll review it and let you know 🙌', 'success');
       loadMine();
-    } catch (err) { notify(err.message, 'error'); }
+      setTimeout(() => listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+    } catch (er) { setErr(er.message); }
     setBusy(false);
   };
 
-  return (
-    <div className="wrap section narrow">
-      <h2>Request a new theme</h2>
-      <p className="muted">Saw a trend on Instagram or YouTube? Tell us and we'll build it as a new edition.</p>
-      {!user ? (
-        <SignInCard title="Sign in to request a theme" />
-      ) : (
-        <>
-          <form className="form-card" onSubmit={submit}>
-            <label>Theme name *<input className="input" required maxLength={80} placeholder="e.g. Bollywood 90s, Korean drama, Wild West" value={form.theme_name} onChange={(e) => setForm({ ...form, theme_name: e.target.value })} /></label>
-            <label>Describe the look<textarea className="input" rows={4} maxLength={1000} placeholder="Outfits, place, colours, mood… anything that helps." value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
-            <label>Reference link (optional)<input className="input" type="url" maxLength={400} placeholder="https://instagram.com/reel/…" value={form.reference_link} onChange={(e) => setForm({ ...form, reference_link: e.target.value })} /></label>
-            <button className="btn btn-primary btn-lg" disabled={busy || form.theme_name.trim().length < 3}>{busy ? 'Sending…' : 'Send request'}</button>
-          </form>
+  const withdraw = async (r) => {
+    if (!window.confirm(`Withdraw "${r.theme_name}"? Its images will be deleted.`)) return;
+    try { await api(`/me/theme-requests/${r.id}`, { method: 'DELETE', token }); setMine((l) => l.filter((x) => x.id !== r.id)); notify('Request withdrawn', 'success'); }
+    catch (er) { notify(er.message, 'error'); }
+  };
 
-          <h3 className="mt">My requests</h3>
-          {!mine && <Spinner />}
-          {mine && mine.length === 0 && <p className="muted">No requests yet.</p>}
-          {mine && mine.length > 0 && (
-            <div className="req-list">
-              {mine.map((r) => (
-                <div key={r.id} className="req-item">
-                  <div><b>{r.theme_name}</b><small>{timeAgo(r.created_at)}</small>{r.admin_note && <p className="req-note">💬 {r.admin_note}</p>}</div>
-                  <span className={`status st-${r.status}`}>{REQ_LABEL[r.status] || r.status}</span>
-                </div>
-              ))}
+  if (!user) return (
+    <div className="wrap section narrow">
+      <h2>Create a theme</h2>
+      <p className="muted">Saw a trend on Instagram or YouTube? Build it here — our team reviews it and publishes it with your name on it.</p>
+      <SignInCard title="Sign in to create a theme" />
+    </div>
+  );
+
+  const preview = { name: form.theme_name || 'Your theme name', cover_url: form.cover?.url || refs[0]?.url || null, creator: { name: form.creator.name, handle: form.creator.handle, avatar_url: form.creator.avatar?.url } };
+
+  return (
+    <div className="wrap section">
+      <div className="rq-head">
+        <span className="eyebrow">✦ Create a theme</span>
+        <h1>Build your own edition</h1>
+        <p className="muted">Give it a name, describe the look and add a few reference pictures. We check it, test it, and publish it with your name as the creator.</p>
+      </div>
+
+      <form className="rq-layout" onSubmit={submit}>
+        <div className="rq-col">
+          <div className="form-card">
+            <h3>Theme details</h3>
+            <label>Theme name *<input className="input" maxLength={80} placeholder="e.g. Bollywood 90s, Korean drama, Wild West" value={form.theme_name} onChange={(e) => set('theme_name', e.target.value)} /></label>
+            <label>Short description <small className="rq-sub">Shown on the theme card · {form.description.length}/300</small>
+              <input className="input" maxLength={300} placeholder="Neon 80s Miami — palm trees, pastel suits, sunset glow" value={form.description} onChange={(e) => set('description', e.target.value)} />
+            </label>
+            <label>Describe the look * <small className="rq-sub">This guides the AI · {form.prompt.length}/4000</small>
+              <div className="rq-hints">{LOOK_HINTS.map((h) => <button type="button" key={h} className="chip" onClick={() => addHint(h)}>＋ {h}</button>)}</div>
+              <textarea ref={promptRef} className="input" rows={9} maxLength={4000} value={form.prompt} onChange={(e) => set('prompt', e.target.value)}
+                placeholder={'Era, outfits, hair, location, props, lighting, colours and mood.\n\nExample: 1980s Vice City poster style. Neon pink and teal sunset over a Miami beach boulevard with palm trees. Men in pastel linen suits with rolled sleeves and aviators, women in bold 80s dresses with big hair. Retro sports car behind, warm film grain, dramatic rim lighting.'} />
+            </label>
+            <div className="rq-row">
+              <label>Photo shape
+                <select className="input" value={form.aspect_ratio} onChange={(e) => set('aspect_ratio', e.target.value)}>
+                  {OUTPUT_SHAPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </label>
+              <label>Trend link <small className="rq-sub">optional</small>
+                <input className="input" type="url" maxLength={400} placeholder="https://instagram.com/reel/…" value={form.reference_link} onChange={(e) => set('reference_link', e.target.value)} />
+              </label>
             </div>
-          )}
-        </>
-      )}
+          </div>
+
+          <div className="form-card">
+            <h3>Creator <small className="rq-sub">shown publicly on the theme</small></h3>
+            <div className="rq-creator">
+              <PubAssetInput kind="avatar" round value={form.creator.avatar} onChange={(v) => setC('avatar', v)} label="Photo" />
+              <div className="rq-creator-fields">
+                <label>Name<input className="input" maxLength={80} value={form.creator.name} onChange={(e) => setC('name', e.target.value)} /></label>
+                <div className="rq-row">
+                  <label>Handle<input className="input" maxLength={60} placeholder="@yourhandle" value={form.creator.handle} onChange={(e) => setC('handle', e.target.value)} /></label>
+                  <label>Link<input className="input" type="url" maxLength={400} placeholder="https://instagram.com/…" value={form.creator.link} onChange={(e) => setC('link', e.target.value)} /></label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="rq-col">
+          <div className="form-card">
+            <h3>Images</h3>
+            <div className="rq-images">
+              <PubAssetInput kind="cover" value={form.cover} onChange={(v) => set('cover', v)} label="Cover" hint="theme card" />
+              <div className="rq-refs">
+                <span className="passet-label">Style references <small className="rq-sub">up to 4</small></span>
+                <div className="rq-refs-grid">
+                  {refs.map((r, i) => (
+                    <PubAssetInput key={r.key} kind="reference" value={r} onChange={(v) => set('references', v ? refs.map((x, j) => (j === i ? v : x)) : refs.filter((_, j) => j !== i))} />
+                  ))}
+                  {refs.length < 4 && <PubAssetInput key={`new-${refs.length}`} kind="reference" value={null} hint="add" onChange={(v) => v && set('references', [...refs, v])} />}
+                </div>
+              </div>
+            </div>
+            <p className="muted small">References show the AI the outfits, scene and colours. Faces in them are never copied — customers' own faces are kept.</p>
+          </div>
+
+          <div className="form-card rq-preview-card">
+            <h3>Preview</h3>
+            <div className="rq-preview"><ThemeCard t={{ ...preview, id: 'preview', slug: '', usage_count: 0, is_new: true }} preview /></div>
+          </div>
+
+          <div className="form-card">
+            {(form.cover || refs.length > 0) && (
+              <label className="consent">
+                <input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} />
+                <span>I have the right to share these images, and they can be used as style references.</span>
+              </label>
+            )}
+            {err && <div className="alert">{err}</div>}
+            <button className="btn btn-primary btn-lg btn-block" disabled={busy}>{busy ? 'Submitting…' : 'Submit theme for review'}</button>
+            <p className="muted small center">Our team reviews every theme. You'll see the status below.</p>
+          </div>
+        </div>
+      </form>
+
+      <div ref={listRef} className="rq-mine">
+        <h2>My themes</h2>
+        {!mine && <Spinner />}
+        {mine && mine.length === 0 && <p className="muted">Nothing submitted yet.</p>}
+        {mine && mine.length > 0 && (
+          <div className="req-list">
+            {mine.map((r) => (
+              <div key={r.id} className="req-item rq-item">
+                {r.cover?.url || r.references?.[0]?.url ? <img className="rq-thumb" src={r.cover?.url || r.references[0].url} alt="" /> : <span className="rq-thumb ph">{r.theme_name.charAt(0)}</span>}
+                <div className="rq-item-body">
+                  <b>{r.theme_name}</b>
+                  <small>{timeAgo(r.created_at)} · {r.references?.length || 0} reference{r.references?.length === 1 ? '' : 's'}</small>
+                  {r.admin_note && <p className="req-note">💬 {r.admin_note}</p>}
+                  <div className="rq-item-actions">
+                    {r.theme_slug && <Link to={`/t/${r.theme_slug}`} className="btn btn-link">Try it now →</Link>}
+                    {r.status === 'pending' && <button className="btn btn-link" onClick={() => withdraw(r)}>Withdraw</button>}
+                  </div>
+                </div>
+                <span className={`status st-${r.status}`}>{REQ_LABEL[r.status] || r.status}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -860,6 +1005,7 @@ const ADMIN_TABS = [
   ['/admin/customers', 'Customers', '☺'],
   ['/admin/generations', 'Generations', '▣'],
   ['/admin/requests', 'Theme requests', '✚'],
+  ['/admin/costs', 'AI costs', '$'],
   ['/admin/settings', 'Settings', '⚙'],
 ];
 
@@ -896,6 +1042,7 @@ function AdminApp() {
   else if (clean.startsWith('/admin/generations')) page = <AdminGenerations />;
   else if (clean.startsWith('/admin/requests')) page = <AdminRequests />;
   else if (clean.startsWith('/admin/settings')) page = <AdminSettings />;
+  else if (clean.startsWith('/admin/costs')) page = <AdminCosts />;
   else page = <AdminDashboard />;
 
   return (
@@ -963,13 +1110,15 @@ function AdminDashboard() {
     ['Failed today', s.failed_today, 'not counted to users'],
     ['Pending requests', s.pending_requests, 'theme requests'],
     ['Active themes', s.active_themes, 'visible to public'],
-    ['AI cost (est.)', `$${s.cost_usd_total.toFixed(2)}`, `$${s.cost_usd_today.toFixed(2)} today`],
+    ['AI cost (all calls)', fmtUsd(s.cost_usd_total), `${fmtUsd(s.cost_usd_today)} today · tests ${fmtUsd(s.test_cost_usd_total)}`, '/admin/costs'],
   ];
   return (
     <>
       <PageHead title="Dashboard" sub={`Model: ${s.model}`} />
       <div className="stat-grid">
-        {cards.map(([l, v, sub]) => <div key={l} className="card stat"><small>{l}</small><b>{v}</b><span>{sub}</span></div>)}
+        {cards.map(([l, v, sub, to]) => to
+          ? <Link key={l} to={to} className="card stat stat-link"><small>{l} →</small><b>{v}</b><span>{sub}</span></Link>
+          : <div key={l} className="card stat"><small>{l}</small><b>{v}</b><span>{sub}</span></div>)}
       </div>
       <div className="adm-cols">
         <div className="card">
@@ -1034,7 +1183,7 @@ const EMPTY_THEME = {
   name: '', slug: '', description: '', prompt: '', aspect_ratio: 'auto', active: false, featured: false, sort_order: 0,
   cover: null, references: [], creator: { name: '', handle: '', link: '', avatar: null },
 };
-const ASPECTS = ['auto', '3:4', '4:5', '1:1', '2:3', '9:16', '4:3', '3:2', '16:9'];
+const ASPECTS = ['auto', '3:4', '4:5', '1:1', '2:3', '9:16', '4:3', '5:4', '3:2', '16:9'];
 
 function AdminThemes() {
   const { call, notify, themeDraft, setThemeDraft } = useAdmin();
@@ -1136,7 +1285,7 @@ function ThemeEditor({ initial, onClose }) {
     setTesting(true); setTestOut(null);
     try {
       const d = await call(`/admin/themes/${t.id}/test`, { method: 'POST', body: { image_base64: testImg } });
-      setTestOut({ src: `data:image/jpeg;base64,${d.image_b64}`, secs: (d.duration_ms / 1000).toFixed(1), cost: d.cost_usd });
+      setTestOut({ src: `data:image/jpeg;base64,${d.image_b64}`, secs: (d.duration_ms / 1000).toFixed(1), cost: d.cost_usd, attempts: d.attempts });
     } catch (e) { notify(e.message, 'error'); }
     setTesting(false);
   };
@@ -1216,7 +1365,7 @@ function ThemeEditor({ initial, onClose }) {
                     }} />
                   </div>
                   <div className="asset grow">
-                    <span className="asset-label">Result {testOut && <small className="amuted">· {testOut.secs}s · ${testOut.cost?.toFixed(3)}</small>}</span>
+                    <span className="asset-label">Result {testOut && <small className="amuted">· {testOut.secs}s · {fmtUsd(testOut.cost)}{testOut.attempts > 1 ? ` · ${testOut.attempts} attempts` : ''} · logged in AI costs</small>}</span>
                     <div className="asset-box big">{testing ? <div className="center-col"><Spinner /><small>20–40s…</small></div> : testOut ? <a href={testOut.src} target="_blank" rel="noreferrer"><img src={testOut.src} alt="" /></a> : <span className="amuted small">—</span>}</div>
                   </div>
                 </div>
@@ -1362,7 +1511,14 @@ function GenModal({ g, onClose, onDelete }) {
         <div className="gen-info">
           <div><b>{g.theme_name}</b> · <span className={`tag st-${g.status}`}>{g.status}</span></div>
           {g.user && <div className="amuted">{g.user.name ? `${g.user.name} · ` : ''}{g.user.email}</div>}
-          <div className="amuted">{fmtDate(g.created_at)}{g.duration_ms ? ` · ${(g.duration_ms / 1000).toFixed(1)}s` : ''}{g.cost_usd ? ` · $${g.cost_usd.toFixed(3)}` : ''}</div>
+          <div className="amuted">{fmtDate(g.created_at)}{g.duration_ms ? ` · ${(g.duration_ms / 1000).toFixed(1)}s` : ''}{g.attempts > 1 ? ` · ${g.attempts} AI attempts` : ''}</div>
+          {g.cost && (
+            <div className="gen-cost">
+              <b>AI cost {fmtUsd(g.cost_usd)}</b>
+              <span>input {fmtUsd((g.cost.input_text || 0) + (g.cost.input_image || 0))} · image {fmtUsd(g.cost.output_image)} · thinking/text {fmtUsd((g.cost.thinking || 0) + (g.cost.output_text || 0))}</span>
+              {g.tokens && <span className="amuted">{fmtInt(g.tokens.total)} tokens</span>}
+            </div>
+          )}
           {g.error && <div className="alert-a">{g.error}</div>}
           {onDelete && <button className="abtn abtn-danger" onClick={() => onDelete(g)}>Delete</button>}
         </div>
@@ -1438,6 +1594,8 @@ function AdminRequests() {
   const { call, notify, setThemeDraft, navigate } = useAdmin();
   const [status, setStatus] = useState('pending');
   const [data, setData] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+  const [zoom, setZoom] = useState(null);
 
   const load = useCallback(() => call(`/admin/theme-requests?status=${status}&limit=200`).then(setData).catch((e) => notify(e.message, 'error')), [call, notify, status]);
   useEffect(() => { load(); }, [load]);
@@ -1446,41 +1604,308 @@ function AdminRequests() {
     try { await call(`/admin/theme-requests/${r.id}`, { method: 'PATCH', body }); if (msg) notify(msg, 'success'); load(); }
     catch (e) { notify(e.message, 'error'); }
   };
-  const createFrom = (r) => {
+  const openTheme = (theme) => { setThemeDraft({ ...theme, creator: theme.creator_full }); navigate('/admin/themes'); };
+  const approve = async (r, active) => {
+    setBusyId(r.id);
+    try {
+      const d = await call(`/admin/theme-requests/${r.id}/approve`, { method: 'POST', body: { active } });
+      if (active) { notify(`“${d.theme.name}” is live at /t/${d.theme.slug}`, 'success'); load(); }
+      else { notify('Theme created (hidden) — run a test, then switch it Active', 'success'); openTheme(d.theme); }
+    } catch (e) { notify(e.message, 'error'); }
+    setBusyId(null);
+  };
+  const editFirst = (r) => {
     setThemeDraft({
-      name: r.theme_name, description: r.description?.slice(0, 300) || '',
-      prompt: r.description || '', from_request_id: r.id,
-      creator: { name: r.user.name || '', handle: '', link: '', avatar: null },
+      name: r.theme_name, description: (r.description || '').slice(0, 300), prompt: r.prompt || r.description || '',
+      aspect_ratio: r.aspect_ratio || 'auto', cover: r.cover, references: r.references || [],
+      creator: { name: r.creator?.name || r.user.name || '', handle: r.creator?.handle || '', link: r.creator?.link || '', avatar: r.creator?.avatar || null },
+      from_request_id: r.id,
     });
     navigate('/admin/themes');
+  };
+  const goToTheme = async (r) => {
+    try { const d = await call('/admin/themes'); const t = d.themes.find((x) => x.id === r.theme_id); if (t) openTheme(t); else notify('Theme not found — it may have been deleted', 'error'); }
+    catch (e) { notify(e.message, 'error'); }
+  };
+  const del = async (r) => {
+    if (!window.confirm(`Delete the request "${r.theme_name}"?${r.theme ? ' The theme stays.' : ' Its uploaded images are deleted too.'}`)) return;
+    try { await call(`/admin/theme-requests/${r.id}`, { method: 'DELETE' }); notify('Request deleted', 'success'); load(); }
+    catch (e) { notify(e.message, 'error'); }
   };
 
   const tabs = ['pending', 'planned', 'done', 'rejected', ''];
   return (
     <>
-      <PageHead title="Theme requests" sub="Requests from the public. Create a theme straight from a request." />
+      <PageHead title="Theme requests" sub="Customers submit complete themes. Review, then approve in one click." />
       <div className="atabs">
         {tabs.map((s) => <button key={s || 'all'} className={status === s ? 'on' : ''} onClick={() => setStatus(s)}>{s || 'all'}{s && data?.counts?.[s] ? ` (${data.counts[s]})` : ''}</button>)}
       </div>
       {!data && <div className="center-pad"><Spinner /></div>}
       {data && data.requests.length === 0 && <div className="card center-pad amuted">No requests here.</div>}
-      {data && data.requests.map((r) => (
-        <div key={r.id} className="card req-card">
-          <div className="req-top">
-            <div><h3>{r.theme_name}</h3><div className="user-cell sm"><Avatar src={r.user.picture} name={r.user.name} size={20} /><span className="amuted">{r.user.name} · {r.user.email} · {timeAgo(r.created_at)}</span></div></div>
-            <select className="ainput" value={r.status} onChange={(e) => patch(r, { status: e.target.value }, 'Status updated')}>
-              {['pending', 'planned', 'done', 'rejected'].map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
+      {data && data.requests.map((r) => {
+        const imgs = [r.cover && { ...r.cover, tag: 'Cover' }, ...(r.references || []).map((x, i) => ({ ...x, tag: `Ref ${i + 1}` }))].filter(Boolean);
+        const busy = busyId === r.id;
+        return (
+          <div key={r.id} className="card req-card">
+            <div className="req-top">
+              <div>
+                <h3>{r.theme_name}</h3>
+                <div className="user-cell sm"><Avatar src={r.user.picture} name={r.user.name} size={20} /><span className="amuted">{r.user.name} · {r.user.email} · {timeAgo(r.created_at)}</span></div>
+              </div>
+              <select className="ainput" value={r.status} onChange={(e) => patch(r, { status: e.target.value }, 'Status updated')}>
+                {['pending', 'planned', 'done', 'rejected'].map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </div>
+
+            <div className="rqa-body">
+              {imgs.length > 0 ? (
+                <div className="rqa-imgs">
+                  {imgs.map((im) => <button key={im.key} className="rqa-img" onClick={() => setZoom(im.url)}><img src={im.url} alt="" loading="lazy" /><span>{im.tag}</span></button>)}
+                </div>
+              ) : <div className="rqa-noimg amuted small">No images — the AI will work from the prompt only.</div>}
+              <div className="rqa-info">
+                {r.description && <div><small className="rqa-k">Public description</small><p className="req-desc">{r.description}</p></div>}
+                <div><small className="rqa-k">AI prompt</small><p className="req-desc rqa-prompt">{r.prompt || <span className="amuted">— (older request: no prompt)</span>}</p></div>
+                <div className="rqa-meta">
+                  <span><small className="rqa-k">Output shape</small><b>{r.aspect_ratio === 'auto' ? 'Auto' : r.aspect_ratio}</b></span>
+                  <span><small className="rqa-k">Creator</small>
+                    <span className="user-cell sm"><Avatar src={r.creator?.avatar?.url} name={r.creator?.name || r.user.name} size={22} /><b>{r.creator?.name || r.user.name}</b>{r.creator?.handle && <span className="amuted">@{r.creator.handle}</span>}</span>
+                  </span>
+                  {r.creator?.link && <span><small className="rqa-k">Creator link</small><a className="req-link" href={r.creator.link} target="_blank" rel="noopener noreferrer">{r.creator.link}</a></span>}
+                  {r.reference_link && <span><small className="rqa-k">Trend link</small><a className="req-link" href={r.reference_link} target="_blank" rel="noopener noreferrer">{r.reference_link}</a></span>}
+                </div>
+              </div>
+            </div>
+
+            <input className="ainput" placeholder="Note to customer (shown to them)…" defaultValue={r.admin_note} onBlur={(e) => e.target.value !== r.admin_note && patch(r, { admin_note: e.target.value }, 'Note saved')} />
+            <div className="row gap wrap-row">
+              {r.theme ? (
+                <>
+                  <span className={`tag ${r.theme.active ? 'green' : ''}`}>{r.theme.active ? 'Theme live' : 'Theme hidden'}</span>
+                  <button className="abtn abtn-sm" onClick={() => goToTheme(r)}>Open theme</button>
+                  {r.theme.active && <a className="abtn-link" href={`/t/${r.theme.slug}`} target="_blank" rel="noreferrer">/t/{r.theme.slug} ↗</a>}
+                </>
+              ) : (
+                <>
+                  <button className="abtn abtn-primary" disabled={busy} onClick={() => approve(r, true)}>{busy ? 'Working…' : '✓ Approve & publish'}</button>
+                  <button className="abtn" disabled={busy} onClick={() => approve(r, false)}>Approve as hidden → test first</button>
+                  <button className="abtn" disabled={busy} onClick={() => editFirst(r)}>Edit before approving</button>
+                  {r.status !== 'rejected' && <button className="abtn abtn-warn" disabled={busy} onClick={() => patch(r, { status: 'rejected' }, 'Rejected')}>Reject</button>}
+                </>
+              )}
+              <button className="abtn-link danger" onClick={() => del(r)}>Delete</button>
+            </div>
           </div>
-          {r.description && <p className="req-desc">{r.description}</p>}
-          {r.reference_link && <a className="req-link" href={r.reference_link} target="_blank" rel="noopener noreferrer">{r.reference_link}</a>}
-          <div className="row gap wrap-row align-end">
-            <input className="ainput grow" placeholder="Note to customer (shown to them)…" defaultValue={r.admin_note} onBlur={(e) => e.target.value !== r.admin_note && patch(r, { admin_note: e.target.value }, 'Note saved')} />
-            {!r.theme_id && <button className="abtn abtn-primary" onClick={() => createFrom(r)}>Create theme from this</button>}
+        );
+      })}
+      {zoom && <Modal onClose={() => setZoom(null)}><img className="rqa-zoom" src={zoom} alt="" /></Modal>}
+    </>
+  );
+}
+
+// ─── AI costs ──────────────────────────────────────────────────────────────
+const fmtUsd = (n) => { const v = n || 0; return '$' + (v === 0 ? '0.00' : v < 1 ? v.toFixed(4) : v.toFixed(2)); };
+const fmtInr = (n, rate) => '₹' + ((n || 0) * (rate || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtInt = (n) => (n || 0).toLocaleString('en-IN');
+const COST_PARTS = [
+  ['input_text', 'Input · text prompt', 'input_per_m', 'c-in-t'],
+  ['input_image', 'Input · photos & references', 'input_per_m', 'c-in-i'],
+  ['output_image', 'Output · generated image', 'output_image_per_m', 'c-out-i'],
+  ['output_text', 'Output · text', 'output_text_per_m', 'c-out-t'],
+  ['thinking', 'Output · thinking', 'output_text_per_m', 'c-think'],
+];
+const CALL_STATUS = { ok: 'OK', blocked: 'Safety block', no_image: 'No image', http_error: 'API error', timeout: 'Timeout', network: 'Network', failed: 'Failed' };
+const RANGES = [[1, 'Today'], [7, '7 days'], [30, '30 days'], [90, '90 days'], [0, 'All time']];
+
+function AdminCosts() {
+  const { call, notify } = useAdmin();
+  const [days, setDays] = useState(30);
+  const [sum, setSum] = useState(null);
+  const [kind, setKind] = useState('');
+  const [st, setSt] = useState('');
+  const [themeId, setThemeId] = useState('');
+  const [rows, setRows] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [view, setView] = useState(null);
+
+  useEffect(() => { setSum(null); call(`/admin/costs/summary?days=${days}`).then(setSum).catch((e) => notify(e.message, 'error')); }, [call, notify, days]);
+  const qs = `days=${days}&kind=${kind}&status=${st}&theme_id=${themeId}`;
+  const load = useCallback(async (skip = 0) => {
+    setLoading(true);
+    try {
+      const d = await call(`/admin/costs/calls?${qs}&skip=${skip}&limit=50`);
+      setRows((p) => (skip && p ? { ...d, calls: [...p.calls, ...d.calls] } : d));
+    } catch (e) { notify(e.message, 'error'); }
+    setLoading(false);
+  }, [call, notify, qs]);
+  useEffect(() => { load(0); }, [load]);
+
+  const exportCsv = async () => {
+    try { const d = await call(`/admin/costs/export?${qs}`); saveBlob(new Blob([d.csv], { type: 'text/csv' }), d.filename); notify(`Exported ${d.rows} rows`, 'success'); }
+    catch (e) { notify(e.message, 'error'); }
+  };
+
+  const rate = sum?.rates?.usd_inr;
+  const max = sum ? Math.max(0.000001, ...sum.daily.map((d) => d.generation + d.test + d.failed)) : 1;
+  const parts = sum ? COST_PARTS.map(([k, label, rk, cls]) => ({ k, label, cls, usd: sum.totals.cost[k] || 0, tokens: sum.totals.tokens[k] || 0, rate: sum.rates[rk] })) : [];
+  const partsTotal = parts.reduce((s, p) => s + p.usd, 0) || 1;
+
+  return (
+    <>
+      <PageHead title="AI costs" sub={sum ? `${sum.model} · $${sum.rates.input_per_m} input · $${sum.rates.output_text_per_m} text/thinking · $${sum.rates.output_image_per_m} image per 1M tokens` : 'Every Gemini call — customer photos and admin tests'}>
+        <div className="atabs inline">{RANGES.map(([d, l]) => <button key={d} className={days === d ? 'on' : ''} onClick={() => setDays(d)}>{l}</button>)}</div>
+        <button className="abtn" onClick={exportCsv}>⬇ Export CSV</button>
+      </PageHead>
+
+      {!sum && <div className="center-pad"><Spinner /></div>}
+      {sum && (
+        <>
+          <div className="stat-grid costs">
+            <div className="card stat"><small>Today</small><b>{fmtUsd(sum.quick.today)}</b><span>{fmtInr(sum.quick.today, rate)}</span></div>
+            <div className="card stat"><small>This month</small><b>{fmtUsd(sum.quick.month)}</b><span>{fmtInr(sum.quick.month, rate)}</span></div>
+            <div className="card stat"><small>All time</small><b>{fmtUsd(sum.quick.all)}</b><span>{fmtInr(sum.quick.all, rate)}</span></div>
+            <div className="card stat accent"><small>Selected range</small><b>{fmtUsd(sum.totals.cost.total)}</b><span>{fmtInr(sum.totals.cost.total, rate)} · {fmtInt(sum.totals.calls)} AI calls</span></div>
+          </div>
+          <div className="stat-grid costs">
+            <div className="card stat"><small>Customer photos</small><b>{fmtUsd(sum.generation.cost)}</b><span>{sum.generation.images} images · {sum.generation.calls} calls</span></div>
+            <div className="card stat"><small>Cost per customer photo</small><b>{fmtUsd(sum.avg_per_image)}</b><span>{fmtInr(sum.avg_per_image, rate)} · incl. retries</span></div>
+            <div className="card stat"><small>Admin theme tests</small><b>{fmtUsd(sum.test.cost)}</b><span>{sum.test.calls} test calls</span></div>
+            <div className="card stat"><small>Spent on failures</small><b>{fmtUsd(sum.wasted)}</b><span>{sum.totals.calls - sum.totals.ok} failed calls</span></div>
+            <div className="card stat"><small>Tokens</small><b>{fmtNum(sum.totals.tokens.total)}</b><span>{fmtNum(sum.totals.tokens.input_total)} in · {fmtNum(sum.totals.tokens.output_image)} img out</span></div>
+            <div className="card stat"><small>Avg AI time</small><b>{(sum.totals.avg_latency_ms / 1000).toFixed(1)}s</b><span>per call</span></div>
+          </div>
+          {sum.totals.estimated_calls > 0 && <div className="note-a">{sum.totals.estimated_calls} call(s) had no token data from Google and were estimated (1,120 tokens per image). Older photos made before this ledger were costed from their saved token data; earlier admin tests were never recorded.</div>}
+
+          <div className="adm-cols">
+            <div className="card">
+              <h3>Daily cost {sum.range_days && sum.range_days <= 90 ? '' : '(last 30 days)'}</h3>
+              <div className={`bars ${sum.daily.length > 14 ? 'dense' : ''}`}>
+                {sum.daily.map((d) => (
+                  <div key={d.day} className="bar-col" title={`${d.day}: ${fmtUsd(d.generation)} customers · ${fmtUsd(d.test)} tests · ${fmtUsd(d.failed)} failures · ${d.calls} calls`}>
+                    <div className="bar-stack">
+                      <div className="bar-fail" style={{ height: `${(d.failed / max) * 100}%` }} />
+                      <div className="bar-test" style={{ height: `${(d.test / max) * 100}%` }} />
+                      <div className="bar-done" style={{ height: `${(d.generation / max) * 100}%` }} />
+                    </div>
+                    {sum.daily.length <= 31 && <small>{d.day.slice(8)}</small>}
+                  </div>
+                ))}
+              </div>
+              <div className="legend"><span><i className="lg-done" />Customer photos</span><span><i className="lg-test" />Admin tests</span><span><i className="lg-fail" />Failures</span></div>
+            </div>
+            <div className="card">
+              <h3>Where the money goes</h3>
+              <div className="cbar">{parts.filter((p) => p.usd > 0).map((p) => <i key={p.k} className={p.cls} style={{ width: `${(p.usd / partsTotal) * 100}%` }} />)}</div>
+              <table className="atable mini">
+                <thead><tr><th>Part</th><th className="r">Tokens</th><th className="r hide-sm">Rate /1M</th><th className="r">Cost</th></tr></thead>
+                <tbody>
+                  {parts.map((p) => (
+                    <tr key={p.k}><td><i className={`dot ${p.cls}`} />{p.label}</td><td className="r">{fmtInt(p.tokens)}</td><td className="r hide-sm">${p.rate}</td><td className="r"><b>{fmtUsd(p.usd)}</b><small className="block amuted">{Math.round((p.usd / partsTotal) * 100)}%</small></td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="card table-card">
+            <h3 className="tc-title">By theme</h3>
+            <table className="atable">
+              <thead><tr><th>Theme</th><th className="r">Photos</th><th className="r hide-sm">Tests</th><th className="r hide-sm">Customer $</th><th className="r hide-sm">Tests $</th><th className="r hide-sm">Failures $</th><th className="r">Total</th><th className="r">Per photo</th></tr></thead>
+              <tbody>
+                {sum.by_theme.map((t) => (
+                  <tr key={t.id || t.name}>
+                    <td><b>{t.name || '—'}</b></td><td className="r">{t.images}</td><td className="r hide-sm">{t.tests}</td>
+                    <td className="r hide-sm">{fmtUsd(t.gen_cost)}</td><td className="r hide-sm">{fmtUsd(t.test_cost)}</td><td className="r hide-sm">{fmtUsd(t.wasted)}</td>
+                    <td className="r"><b>{fmtUsd(t.cost)}</b><small className="block amuted">{fmtInr(t.cost, rate)}</small></td><td className="r">{t.images ? fmtUsd(t.per_image) : '—'}</td>
+                  </tr>
+                ))}
+                {sum.by_theme.length === 0 && <tr><td colSpan={8} className="amuted center-txt">No AI calls in this range.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      <div className="card table-card">
+        <div className="tc-head">
+          <h3>Every AI call {rows ? <small className="amuted">· {fmtInt(rows.total)}</small> : null}</h3>
+          <div className="row gap wrap-row">
+            <select className="ainput" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">Customers + tests</option><option value="generation">Customer photos</option><option value="test">Admin tests</option></select>
+            <select className="ainput" value={st} onChange={(e) => setSt(e.target.value)}><option value="">All results</option><option value="ok">Successful</option><option value="failed">Failed</option></select>
+            <select className="ainput" value={themeId} onChange={(e) => setThemeId(e.target.value)}><option value="">All themes</option>{(sum?.by_theme || []).filter((t) => t.id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
           </div>
         </div>
-      ))}
+        {!rows && <div className="center-pad"><Spinner /></div>}
+        {rows && (
+          <table className="atable clickable">
+            <thead><tr><th>When</th><th>Type</th><th>Theme</th><th className="hide-sm">By</th><th>Result</th><th className="r hide-sm">Tokens in / out</th><th className="r hide-sm">Time</th><th className="r">Cost</th></tr></thead>
+            <tbody>
+              {rows.calls.map((c) => (
+                <tr key={c.id} onClick={() => setView(c)}>
+                  <td className="nowrap">{timeAgo(c.created_at)}<small className="block amuted">{c.attempt > 1 ? `attempt ${c.attempt}` : fmtDate(c.created_at).split(',').slice(0, 1)}</small></td>
+                  <td><span className={`tag ${c.kind === 'test' ? 'st-planned' : ''}`}>{c.kind === 'test' ? 'Test' : 'Customer'}</span></td>
+                  <td>{c.theme.name}</td>
+                  <td className="hide-sm"><small>{c.kind === 'test' ? c.admin_email || 'admin' : c.user?.email}</small></td>
+                  <td><span className={`tag ${c.status === 'ok' ? 'st-done' : 'st-failed'}`}>{CALL_STATUS[c.status] || c.status}</span>{c.estimated && <small className="block amuted">estimated</small>}</td>
+                  <td className="r hide-sm">{fmtInt(c.tokens?.input_total)} / {fmtInt((c.tokens?.output_image || 0) + (c.tokens?.output_text || 0) + (c.tokens?.thinking || 0))}</td>
+                  <td className="r hide-sm">{c.latency_ms ? `${(c.latency_ms / 1000).toFixed(1)}s` : '—'}</td>
+                  <td className="r"><b>{fmtUsd(c.cost?.total)}</b><small className="block amuted">{fmtInr(c.cost?.total, rate)}</small></td>
+                </tr>
+              ))}
+              {rows.calls.length === 0 && <tr><td colSpan={8} className="amuted center-txt">No AI calls match.</td></tr>}
+            </tbody>
+          </table>
+        )}
+        {rows?.has_more && <div className="center-pad"><button className="abtn" disabled={loading} onClick={() => load(rows.calls.length)}>{loading ? 'Loading…' : 'Load more'}</button></div>}
+      </div>
+      {view && <CallModal c={view} rate={rate} onClose={() => setView(null)} />}
     </>
+  );
+}
+
+function CallModal({ c, rate, onClose }) {
+  const px = (w, h) => (w ? `${w}×${h}` : '—');
+  const kb = (b) => (b ? `${(b / 1024).toFixed(0)} KB` : '—');
+  const rows = [
+    ['Type', c.kind === 'test' ? `Admin test${c.admin_email ? ` · ${c.admin_email}` : ''}` : `Customer photo · ${c.user?.name ? c.user.name + ' · ' : ''}${c.user?.email || ''}`],
+    ['Theme', c.theme.name],
+    ['When', `${fmtDate(c.created_at)} · day ${c.day}`],
+    ['Result', `${CALL_STATUS[c.status] || c.status}${c.attempt ? ` · attempt ${c.attempt}` : ''}`],
+    ['Billed', c.billed === true ? 'Yes' : c.billed === false ? 'No (API rejected the call)' : 'Unknown (no response) — costed as $0'],
+    ['Model', `${c.model}${c.model_version && c.model_version !== c.model ? ` (${c.model_version})` : ''} · ${c.location || ''}`],
+    ['Prompt', `${c.prompt_version || '—'} · ${fmtInt(c.prompt_chars)} characters · ${c.refs ? `${c.refs.count} reference image${c.refs.count === 1 ? '' : 's'}` : '—'}`],
+    ['Output shape', c.aspect_ratio || '—'],
+    ['Customer photo', c.input ? `${px(c.input.original_width, c.input.original_height)} ${c.input.original_format || ''} ${kb(c.input.original_bytes)} → sent ${px(c.input.sent_width, c.input.sent_height)} ${kb(c.input.sent_bytes)}` : '—'],
+    ['Generated image', c.output ? `${px(c.output.width, c.output.height)} · ${kb(c.output.bytes)} · ${c.output.mime || ''}` : '—'],
+    ['AI time', c.latency_ms ? `${(c.latency_ms / 1000).toFixed(1)}s` : '—'],
+    ['HTTP / finish', `${c.http_status ?? '—'} · ${c.finish_reason || '—'}`],
+    ['Response id', c.response_id || '—'],
+  ];
+  const r = c.rates || {};
+  return (
+    <Modal onClose={onClose} wide>
+      <div className="gen-modal call-modal">
+        {(c.input_url || c.result_url) && (
+          <div className="gen-pair">
+            <figure><figcaption>Input</figcaption>{c.input_url ? <img src={c.input_url} alt="" /> : <div className="thumb-ph big">—</div>}</figure>
+            <figure><figcaption>{c.status === 'ok' ? 'Result' : 'Final result of this photo'}</figcaption>{c.result_url ? <img src={c.result_url} alt="" /> : <div className="thumb-ph big">{c.generation_status || 'none'}</div>}</figure>
+          </div>
+        )}
+        <div className="call-total"><b>{fmtUsd(c.cost?.total)}</b><span>{fmtInr(c.cost?.total, rate)}</span>{c.estimated && <span className="tag st-pending">estimated</span>}{c.backfilled && <span className="tag">from older record</span>}</div>
+        <table className="atable mini">
+          <thead><tr><th>Part</th><th className="r">Tokens</th><th className="r">Rate /1M</th><th className="r">USD</th></tr></thead>
+          <tbody>
+            {COST_PARTS.map(([k, label, rk, cls]) => (
+              <tr key={k}><td><i className={`dot ${cls}`} />{label}</td><td className="r">{fmtInt(c.tokens?.[k])}</td><td className="r">${r[rk] ?? '—'}</td><td className="r">{fmtUsd(c.cost?.[k])}</td></tr>
+            ))}
+            <tr className="tot"><td>Total</td><td className="r">{fmtInt(c.tokens?.total)}</td><td /><td className="r">{fmtUsd(c.cost?.total)}</td></tr>
+          </tbody>
+        </table>
+        <div className="kv-list">{rows.map(([k, v]) => <div key={k}><small>{k}</small><span>{v}</span></div>)}</div>
+        {c.error && <div className="alert-a">{c.error}</div>}
+        {c.usage_raw && <details className="raw"><summary>Raw usage from Google</summary><pre>{JSON.stringify(c.usage_raw, null, 2)}</pre></details>}
+      </div>
+    </Modal>
   );
 }
 
@@ -1498,6 +1923,8 @@ function AdminSettings() {
     setSaving(false);
   };
   if (!s) return <div className="center-pad"><Spinner /></div>;
+  const pr = s.pricing || {};
+  const setP = (k, v) => setS((p) => ({ ...p, pricing: { ...(p.pricing || {}), [k]: v } }));
   const pos = s.watermark_position || 'bottom-right';
   const posStyle = {
     top: pos.startsWith('top') ? '3%' : 'auto', bottom: pos.startsWith('bottom') ? '3%' : 'auto',
@@ -1536,6 +1963,19 @@ function AdminSettings() {
             </select>
           </label>
           <p className="amuted small">Applies to new photos only.</p>
+        </div>
+        <div className="card form">
+          <h3>AI pricing <small className="amuted">USD per 1M tokens</small></h3>
+          <p className="amuted small">Used to cost every AI call in <Link to="/admin/costs">AI costs</Link>. Defaults are Google's list prices for Gemini 3.1 Flash Image. Changes apply to new calls only; old calls keep the rates they were costed with.</p>
+          <div className="row gap wrap-row">
+            <label className="grow">Input (text + images)<input className="ainput" type="number" step="0.01" min={0} value={pr.input_per_m} onChange={(e) => setP('input_per_m', e.target.value)} /></label>
+            <label className="grow">Text & thinking output<input className="ainput" type="number" step="0.01" min={0} value={pr.output_text_per_m} onChange={(e) => setP('output_text_per_m', e.target.value)} /></label>
+          </div>
+          <div className="row gap wrap-row">
+            <label className="grow">Image output<input className="ainput" type="number" step="0.01" min={0} value={pr.output_image_per_m} onChange={(e) => setP('output_image_per_m', e.target.value)} /></label>
+            <label className="grow">USD → INR<input className="ainput" type="number" step="0.01" min={1} value={pr.usd_inr} onChange={(e) => setP('usd_inr', e.target.value)} /></label>
+          </div>
+          <p className="amuted small">A 1K image is 1,120 output tokens → {fmtUsd((Number(pr.output_image_per_m) || 0) * 1120 / 1e6)} each, plus input and thinking.</p>
         </div>
       </div>
     </>

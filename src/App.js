@@ -939,7 +939,9 @@ function RequestPage() {
                   {refs.map((r, i) => (
                     <PubAssetInput key={r.key} kind="reference" value={r} onChange={(v) => set('references', v ? refs.map((x, j) => (j === i ? v : x)) : refs.filter((_, j) => j !== i))} />
                   ))}
-                  {refs.length < 4 && <PubAssetInput key={`new-${refs.length}`} kind="reference" value={null} hint="add" onChange={(v) => v && set('references', [...refs, v])} />}
+                  {Array.from({ length: 4 - refs.length }, (_, i) => (
+                    <PubAssetInput key={`new-${refs.length + i}`} kind="reference" value={null} hint={i === 0 ? 'add' : ''} onChange={(v) => v && setForm((f) => ({ ...f, references: [...f.references, v].slice(0, 4) }))} />
+                  ))}
                 </div>
               </div>
             </div>

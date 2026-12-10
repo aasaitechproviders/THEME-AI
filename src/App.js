@@ -928,7 +928,7 @@ function RequestPage() {
           </div>
         </div>
 
-        <div className="rq-col">
+        <div className="rq-col rq-side">
           <div className="form-card">
             <h3>Images</h3>
             <div className="rq-images">
@@ -946,12 +946,22 @@ function RequestPage() {
             <p className="muted small">References show the AI the outfits, scene and colours. Faces in them are never copied — customers' own faces are kept.</p>
           </div>
 
-          <div className="form-card rq-preview-card">
-            <h3>Preview</h3>
-            <div className="rq-preview"><ThemeCard t={{ ...preview, id: 'preview', slug: '', usage_count: 0, is_new: true }} preview /></div>
-          </div>
-
-          <div className="form-card">
+          <div className="form-card rq-submit">
+            <h3>Preview &amp; submit</h3>
+            <div className="rq-submit-in">
+              <div className="rq-preview"><ThemeCard t={{ ...preview, id: 'preview', slug: '', usage_count: 0, is_new: true }} preview /></div>
+              <ul className="rq-check">
+                {[
+                  [form.theme_name.trim().length >= 3, 'Theme name'],
+                  [form.prompt.trim().length >= 20, 'Look described'],
+                  [!!form.cover, 'Cover image', true],
+                  [refs.length > 0, `Style references (${refs.length}/4)`, true],
+                  [!!form.creator.name.trim(), 'Creator name', true],
+                ].map(([ok, label, optional]) => (
+                  <li key={label} className={ok ? 'ok' : optional ? 'opt' : ''}><span>{ok ? '✓' : optional ? '○' : '•'}</span>{label}{!ok && optional && <small> optional</small>}</li>
+                ))}
+              </ul>
+            </div>
             {(form.cover || refs.length > 0) && (
               <label className="consent">
                 <input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} />
@@ -960,7 +970,7 @@ function RequestPage() {
             )}
             {err && <div className="alert">{err}</div>}
             <button className="btn btn-primary btn-lg btn-block" disabled={busy}>{busy ? 'Submitting…' : 'Submit theme for review'}</button>
-            <p className="muted small center">Our team reviews every theme. You'll see the status below.</p>
+            <p className="muted small center">Our team reviews and tests every theme before it goes live. You'll see the status below.</p>
           </div>
         </div>
       </form>

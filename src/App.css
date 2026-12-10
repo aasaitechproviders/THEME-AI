@@ -939,3 +939,44 @@ a.stat-link:hover { border-color: var(--a-accent); }
   .rq-submit .tcard-body h3 { font-size: 14px; }
   .rq-check { font-size: 13px; gap: 8px; }
 }
+
+/* create-a-theme: phones — images fill the card width */
+.rq-refs-grid .passet { width: 100%; }
+@media (max-width: 560px) {
+  .rq-images { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+  .rq-images > .passet, .rq-refs { width: 100%; }
+  .rq-images > .passet .passet-box { width: 100%; }
+  .rq-refs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: none; }
+  .rq-refs-grid .passet-box { border-radius: 12px; }
+  .rq-refs .passet-label .rq-sub { display: block; margin: 0; }
+  .rq-submit-in { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+  .rq-submit .rq-preview { width: 100%; }
+}
+
+/* create-a-theme: phones — every block full width, stacked */
+@media (max-width: 600px) {
+  .rq-layout, .rq-col { gap: 16px; }
+  .rq-col > .form-card { padding: 20px 18px; }
+  .rq-images { display: flex; flex-direction: column; gap: 18px; align-items: stretch; }
+  .rq-images > .passet, .rq-refs { width: 100%; align-items: stretch; }
+  .rq-images > .passet .passet-box { width: 100%; aspect-ratio: 4/5; border-radius: 16px; }
+  .rq-images > .passet .passet-rm { align-self: flex-start; }
+  .rq-refs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .rq-refs-grid .passet { align-items: stretch; }
+  .rq-refs-grid .passet-box { width: 100%; aspect-ratio: 3/4; }
+  .rq-refs .passet-label .rq-sub { display: inline; margin-left: 4px; }
+  .rq-submit-in { display: flex; flex-direction: column; gap: 16px; }
+  .rq-submit .rq-preview { width: 100%; max-width: none; }
+  .rq-submit .rq-preview .tcard { aspect-ratio: 4/5; }
+  .rq-submit .tcard-body { padding: 16px; }
+  .rq-submit .tcard-body h3 { font-size: 20px; }
+  .rq-check { font-size: 14.5px; gap: 10px; padding: 14px 16px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid var(--line); }
+  .rq-creator { flex-direction: column; align-items: stretch; gap: 14px; }
+  .rq-creator > .passet { flex-direction: row; align-items: center; gap: 14px; }
+  .rq-creator-fields .rq-row { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .rq-submit-in { align-items: stretch; }
+  .rq-check { width: 100%; }
+  .rq-refs-grid .passet-rm, .rq-images .passet-rm { align-self: flex-start; padding: 2px 0; }
+}
